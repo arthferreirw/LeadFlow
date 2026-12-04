@@ -1,0 +1,208 @@
+{
+  "name": "LeadFlow - Analisar jobs (simulador)",
+  "nodes": [
+    {
+      "id": "2191a4d7-58ee-4080-b5b1-cb5e5a772396",
+      "name": "A cada minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a7661174-2dde-4732-83a1-10fdb8797169",
+      "name": "Reservar job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/internal/jobs/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "3a6ad1c1-afd2-4e9b-88e8-1eda504d36d2",
+      "name": "Tem job?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "1661157c-6cb7-480e-9d13-efc815d56a6c",
+      "name": "Obter contexto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://api:8000/internal/jobs/{{ $('Reservar job').item.json.id }}/context",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Job-Token",
+              "value": "={{ $('Reservar job').item.json.token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "3a69e19f-4937-4ec4-b5f7-fdd60935e6d8",
+      "name": "Simular análise",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const context = $input.first().json;\nconst job = $('Reservar job').first().json;\nconst messages = Array.isArray(context.messages) ? context.messages : [];\n\nif (!job?.id || !job?.token || messages.length === 0) {\n  throw new Error('Invalid job context');\n}\n\nconst last = messages[messages.length - 1];\nconst text = String(last.text ?? '').trim();\nif (!text) {\n  throw new Error('Empty job context');\n}\n\nconst normalized = text.toLocaleLowerCase('pt-BR');\nlet intent = 'indefinida';\nlet temperature = 'indefinido';\nlet rationale = 'Nenhuma regra de classificação foi acionada.';\nlet nextStep = 'Revisar a conversa antes de responder.';\n\nif (/\\b(n[aã]o tenho interesse|sem interesse|n[aã]o quero)\\b/u.test(normalized)) {\n  intent = 'sem_interesse';\n  temperature = 'frio';\n  rationale = 'A última mensagem expressa desinteresse.';\n  nextStep = 'Registrar o desinteresse e não insistir.';\n} else if (/\\b(agendar|agendamento|marcar hor[aá]rio|reservar)\\b/u.test(normalized)) {\n  intent = 'agendamento';\n  temperature = 'quente';\n  rationale = 'A última mensagem menciona agendamento.';\n  nextStep = 'Confirmar data, horário e disponibilidade.';\n} else if (/\\b(pre[cç]o|valor|quanto custa|or[cç]amento)\\b/u.test(normalized)) {\n  intent = 'pedido_de_preco';\n  temperature = 'morno';\n  rationale = 'A última mensagem pergunta sobre preço ou orçamento.';\n  nextStep = 'Esclarecer o serviço ou produto e informar o preço.';\n} else if (/\\b(comprar|quero|tenho interesse|gostaria)\\b/u.test(normalized)) {\n  intent = 'interesse_no_produto';\n  temperature = 'morno';\n  rationale = 'A última mensagem indica interesse.';\n  nextStep = 'Perguntar o que o cliente procura.';\n}\n\nreturn [{\n  json: {\n    token: job.token,\n    intent,\n    temperature,\n    rationale,\n    summary: `Classificação simulada da última mensagem: ${text.slice(0, 1400)}`,\n    next_step: nextStep,\n    evidence_message_ids: [last.id],\n    model_name: 'leadflow-rule-simulator',\n    prompt_version: 'sim-v1',\n  },\n}];"
+      }
+    },
+    {
+      "id": "b4d138ce-1a8b-4b32-a70e-cb76258d096f",
+      "name": "Salvar análise",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://api:8000/internal/jobs/{{ $('Reservar job').item.json.id }}/complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "A cada minuto": {
+      "main": [
+        [
+          {
+            "node": "Reservar job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar job": {
+      "main": [
+        [
+          {
+            "node": "Tem job?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem job?": {
+      "main": [
+        [
+          {
+            "node": "Obter contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obter contexto": {
+      "main": [
+        [
+          {
+            "node": "Simular análise",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simular análise": {
+      "main": [
+        [
+          {
+            "node": "Salvar análise",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "America/Sao_Paulo",
+    "executionTimeout": 120,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

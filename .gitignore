@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+backups/
+*.sql.gz
+*.dump
+*credentials*.json
+*export*.json
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

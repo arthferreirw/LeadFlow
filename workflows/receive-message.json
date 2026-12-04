@@ -1,0 +1,161 @@
+{
+  "name": "LeadFlow - Receber mensagem (rascunho)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leadflow-message",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d1b527b7-44bc-4e43-b07d-2e5b399cb75f",
+      "name": "Receber evento",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "14da98aa-6f68-4e54-b1a6-834e5054d3c1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\nconst ignored = (reason) => [{ json: { ignored: true, reason } }];\n\nif (!body || typeof body !== 'object') {\n  throw new Error('Invalid event');\n}\n\nif (body.event !== 'messages.upsert') {\n  return ignored('other_event');\n}\n\nconst data = body.data;\nconst key = data?.key;\n\nif (\n  !body.instance ||\n  !key?.id ||\n  typeof key.remoteJid !== 'string' ||\n  !key.remoteJid\n) {\n  throw new Error('Invalid message');\n}\n\nif (key.fromMe === true) {\n  return ignored('own_message');\n}\n\nif (key.remoteJid.endsWith('@g.us')) {\n  return ignored('group');\n}\n\nconst message = data?.message;\nconst text = message?.conversation ?? message?.extendedTextMessage?.text;\n\nif (typeof text !== 'string' || !text.trim()) {\n  return ignored('no_text');\n}\n\nconst timestamp = Number(data?.messageTimestamp);\nif (!Number.isFinite(timestamp) || timestamp <= 0) {\n  throw new Error('Invalid message timestamp');\n}\n\nreturn [\n  {\n    json: {\n      instance_id: String(body.instance),\n      external_contact_id: key.remoteJid,\n      external_conversation_id: key.remoteJid,\n      external_message_id: String(key.id),\n      display_name: typeof data.pushName === 'string' ? data.pushName : null,\n      text: text.trim(),\n      provider_timestamp: new Date(timestamp * 1000).toISOString(),\n    },\n  },\n];"
+      },
+      "id": "e4da4816-4b63-4aee-bd5c-6f2610eafaf6",
+      "name": "Normalizar mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ignored }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "e9ff32ab-537a-4ba3-8ea9-6d38e2ee3f6b",
+      "name": "Evento ignorado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/internal/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "fb4a20d5-b270-4489-9807-834a337e1df8",
+      "name": "Persistir no CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "62ce36b2-fccb-4fbf-b306-e50cfe1b3c84",
+      "name": "Confirmar recebimento",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Receber evento": {
+      "main": [
+        [
+          {
+            "node": "Normalizar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Evento ignorado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persistir no CRM": {
+      "main": [
+        [
+          {
+            "node": "Confirmar recebimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evento ignorado?": {
+      "main": [
+        [
+          {
+            "node": "Confirmar recebimento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Persistir no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}
