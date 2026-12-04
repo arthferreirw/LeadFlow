@@ -6,7 +6,8 @@ import psycopg
 
 def main() -> None:
     database_url = os.environ["DATABASE_URL"]
-    migrations = sorted(Path("migrations").glob("*.sql"))
+    migrations_dir = Path(__file__).resolve().parent / "migrations"
+    migrations = sorted(migrations_dir.glob("*.sql"))
     with psycopg.connect(database_url) as connection:
         with connection.cursor() as cursor:
             cursor.execute(

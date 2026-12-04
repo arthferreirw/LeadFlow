@@ -18,7 +18,7 @@ def test_database_url() -> str:
     if not url:
         pytest.skip("TEST_DATABASE_URL não definida; testes de integração com PostgreSQL pulados.")
     env = dict(os.environ, DATABASE_URL=url)
-    subprocess.run([sys.executable, str(BACKEND_DIR / "migrate.py")], env=env, check=True)
+    subprocess.run([sys.executable, str(BACKEND_DIR / "migrate.py")], env=env, cwd=BACKEND_DIR, check=True)
     return url
 
 
